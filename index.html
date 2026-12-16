@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kairos · Oficina</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0f1417;color:#e8eceb;font-family:system-ui,sans-serif;overflow:hidden}
+#top{position:fixed;top:0;left:0;right:0;height:36px;display:flex;gap:10px;align-items:center;padding:0 12px;background:#161d21;border-bottom:1px solid #2a353b;font-size:13px;z-index:10}
+#top b{color:#c9a36a}
+#st{margin-left:auto;color:#8a9a9f}
+#wrap{position:fixed;top:36px;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center}
+#board{position:relative;width:1600px;height:900px;flex:none;transform-origin:center center;background:#161d21;border:1px solid #2a353b;background-image:radial-gradient(#2a353b 1px,transparent 1px);background-size:32px 32px;cursor:crosshair}
+#hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#4b5a60;font-size:22px;pointer-events:none;text-align:center}
+.note{position:absolute;width:220px;background:#ffe299;color:#222;border-radius:6px;box-shadow:0 4px 12px #0006;cursor:default}
+.note .h{height:22px;background:#00000018;cursor:grab;display:flex;justify-content:flex-end;align-items:center;padding:0 6px;border-radius:6px 6px 0 0}
+.note .h span{cursor:pointer;font-size:14px;line-height:1}
+.note textarea{width:100%;height:110px;border:0;background:transparent;resize:none;padding:8px;font:15px system-ui;color:#222;outline:0}
+.cur{position:absolute;left:0;top:0;pointer-events:none;z-index:5;transition:transform .06s linear}
+.cur span{display:inline-block;margin:-2px 0 0 14px;padding:1px 8px;border-radius:99px;font:600 12px system-ui;color:#111;white-space:nowrap}
+</style>
+</head>
+<body>
+<div id="top"><b>KAIROS · Oficina</b><span id="who"></span><span id="st">conectando…</span></div>
+<div id="wrap"><div id="board"><div id="hint">Doble clic para poner una nota<br>Aquí veréis los ratones del otro en directo</div></div></div>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const W=1600,H=900;
+const room=(location.hash.slice(1)||"kairos").toLowerCase().replace(/[^a-z0-9-]/g,"")||"kairos";
+const hostId="kairos-oficina-"+room;
+let me=localStorage.getItem("kn")||"";
+while(!me){me=(prompt("¿Cómo te llamas?")||"").trim().slice(0,20)}
+localStorage.setItem("kn",me);
+const myId=Math.random().toString(36).slice(2,8);
+document.getElementById("who").textContent="Eres "+me+" · sala: "+room;
+const board=document.getElementById("board"),st=document.getElementById("st"),hint=document.getElementById("hint");
+const notes={},curs={};let isHost=false,conns=[],hostConn=null,peer=null;
+const col=n=>{let h=0;for(const c of n)h=(h*31+c.charCodeAt(0))%360;return"hsl("+h+",75%,65%)"};
+function fit(){const s=Math.min(innerWidth/W,(innerHeight-36)/H);board.style.transform="scale("+s+")"}
+addEventListener("resize",fit);fit();
+function send(d){if(isHost)conns.forEach(c=>c.open&&c.send(d));else if(hostConn&&hostConn.open)hostConn.send(d)}
+function relay(d,from){conns.forEach(c=>{if(c!==from&&c.open)c.send(d)})}
+function apply(d){
+  if(d.t==="state"){for(const id in d.notes)setNote(id,d.notes[id],true)}
+  else if(d.t==="note")setNote(d.id,d.n,true);
+  else if(d.t==="del")delNote(d.id,true);
+  else if(d.t==="cur")setCur(d);
+}
+function setNote(id,n,remote){
+  notes[id]=n;hint.style.display="none";
+  let el=document.getElementById("n"+id);
+  if(!el){
+    el=document.createElement("div");el.className="note";el.id="n"+id;
+    el.innerHTML='<div class="h"><span title="Borrar">✕</span></div><textarea></textarea>';
+    board.appendChild(el);
+    const h=el.querySelector(".h"),ta=el.querySelector("textarea");
+    el.querySelector("span").onclick=()=>{delNote(id);send({t:"del",id})};
+    ta.oninput=()=>{notes[id].text=ta.value;send({t:"note",id,n:notes[id]})};
+    h.onpointerdown=e=>{
+      h.setPointerCapture(e.pointerId);const r=board.getBoundingClientRect(),k=r.width/W;
+      const dx=(e.clientX-r.left)/k-notes[id].x,dy=(e.clientY-r.top)/k-notes[id].y;
+      h.onpointermove=ev=>{notes[id].x=Math.max(0,Math.min(W-220,(ev.clientX-r.left)/k-dx));notes[id].y=Math.max(0,Math.min(H-140,(ev.clientY-r.top)/k-dy));pos(el,notes[id]);send({t:"note",id,n:notes[id]})};
+      h.onpointerup=()=>{h.onpointermove=null};
+    };
+  }
+  el.style.background=n.c||"#ffe299";pos(el,n);
+  const ta=el.querySelector("textarea");if(remote&&ta.value!==n.text&&document.activeElement!==ta)ta.value=n.text||"";
+}
+function pos(el,n){el.style.left=n.x+"px";el.style.top=n.y+"px"}
+function delNote(id,remote){delete notes[id];const el=document.getElementById("n"+id);if(el)el.remove();if(!Object.keys(notes).length)hint.style.display=""}
+board.ondblclick=e=>{
+  if(e.target!==board&&e.target!==hint)return;
+  const r=board.getBoundingClientRect(),k=r.width/W,id=myId+Date.now().toString(36);
+  const n={x:Math.min(W-220,(e.clientX-r.left)/k-110),y:Math.min(H-140,(e.clientY-r.top)/k-11),text:"",c:["#ffe299","#b3efbd","#a8dad0","#d3bdff","#ffa8db"][Math.floor(Math.random()*5)]};
+  setNote(id,n);send({t:"note",id,n});
+};
+let last=0;
+board.onpointermove=e=>{
+  const now=Date.now();if(now-last<40)return;last=now;
+  const r=board.getBoundingClientRect(),k=r.width/W;
+  send({t:"cur",i:myId,n:me,x:(e.clientX-r.left)/k,y:(e.clientY-r.top)/k});
+};
+function setCur(d){
+  if(d.i===myId)return;
+  let c=curs[d.i];
+  if(!c){const el=document.createElement("div");el.className="cur";
+    el.innerHTML='<svg width="16" height="20" viewBox="0 0 16 20"><path d="M1 1l13 8-6 2-3 7z" stroke="#000" fill="'+col(d.n)+'"/></svg><span></span>';
+    const sp=el.querySelector("span");sp.textContent=d.n;sp.style.background=col(d.n);
+    board.appendChild(el);c=curs[d.i]={el};}
+  c.t=Date.now();c.el.style.transform="translate("+d.x+"px,"+d.y+"px)";
+}
+setInterval(()=>{for(const i in curs)if(Date.now()-curs[i].t>6000){curs[i].el.remove();delete curs[i]}},2000);
+function count(){return (isHost?conns.filter(c=>c.open).length:0)+1}
+function startHost(){
+  peer=new Peer(hostId);
+  peer.on("open",()=>{isHost=true;st.textContent="Conectado · esperando al otro…"});
+  peer.on("connection",c=>{
+    c.on("open",()=>{conns.push(c);c.send({t:"state",notes});st.textContent="Conectado · "+count()+" personas"});
+    c.on("data",d=>{apply(d);relay(d,c)});
+    c.on("close",()=>{conns=conns.filter(x=>x!==c);st.textContent="Conectado · "+count()+" personas"});
+  });
+  peer.on("error",e=>{if(e.type==="unavailable-id"){peer.destroy();startGuest()}else st.textContent="Error: "+e.type});
+}
+function startGuest(){
+  peer=new Peer();
+  peer.on("open",()=>{
+    hostConn=peer.connect(hostId,{reliable:true});
+    hostConn.on("open",()=>{st.textContent="Conectado con el otro"});
+    hostConn.on("data",apply);
+    hostConn.on("close",()=>{st.textContent="Se cerró la sala. Recarga la página."});
+  });
+  peer.on("error",e=>{st.textContent="Error: "+e.type+" · recarga la página"});
+}
+startHost();
+</script>
+</body>
+</html>
