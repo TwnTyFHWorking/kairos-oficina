@@ -56,6 +56,12 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font-family:
 #tb{display:flex;gap:6px;padding:8px 16px;border-top:1px solid var(--bd);font-size:12px;color:var(--mut);align-items:center}
 #tb button{background:var(--p2);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:4px 10px;cursor:pointer;font-size:12px}
 @media(max-width:900px){#app{grid-template-columns:1fr;grid-template-rows:44px auto 1fr 40vh}#top{grid-column:1}#nav{display:flex;overflow-x:auto;padding:6px;border-right:0;border-bottom:1px solid var(--bd)}#nav h3{display:none}.rm{width:auto;white-space:nowrap}#side{border-left:0;border-top:1px solid var(--bd)}}
+#kl{margin:auto;padding:20px;display:flex;flex-direction:column;gap:8px;width:100%;max-width:300px;font-size:14px;color:var(--mut)}#kl p{margin:0}#kr{color:#ff9a8a;min-height:18px}
+#kl input{background:var(--p2);border:1px solid var(--bd);border-radius:10px;color:var(--tx);padding:10px 11px;font:inherit}#kl button{background:var(--ac);border:0;color:#1a1405;font-weight:700;border-radius:10px;padding:10px;cursor:pointer}
+#kv{flex:1;display:flex;flex-direction:column;min-height:0}#kh{display:flex;justify-content:space-between;align-items:center;padding:7px 12px;font-size:12px;color:var(--mut)}
+#kh button{background:var(--p2);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:4px 9px;font-size:12px;cursor:pointer}
+#kn{border-block:1px solid var(--bd);padding:8px 12px;font-size:13px}#kn summary{cursor:pointer}#kb{max-height:180px;overflow:auto}#kb div{padding:6px 0;border-top:1px solid var(--bd)}#kb small{display:block;color:var(--mut)}
+.list,#kb{color-scheme:dark}#kq{padding:10px 12px;border-top:1px solid var(--bd);font-size:12px;line-height:1.4;color:var(--mut)}.msg.ia .t{border-color:#3d5f6b;background:#17272d}
 </style>
 </head>
 <body>
@@ -68,12 +74,19 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font-family:
 <div id="tb"><span>Pulsa «+ Nota» para añadir. La ✕ de cada nota la borra.</span><button id="addn">+ Nota</button></div>
 </div>
 <div id="side">
-<div id="tabs"><button id="tc" class="on">💬 Chat</button><button id="tt">✓ Tareas</button></div>
+<div id="tabs"><button id="tc" class="on">💬 Chat</button><button id="tt">✓ Tareas</button><button id="tk">🤖 Claudes</button></div>
 <div class="pane" id="pc"><div class="list" id="chat"></div><form class="in" id="cf"><input id="ci" maxlength="1000" placeholder="Escribe en esta sala…" autocomplete="off"><button>Enviar</button></form></div>
 <div class="pane" id="pt" hidden><div class="list" id="tl"></div><form class="in" id="tf"><input id="ti" maxlength="300" placeholder="Nueva tarea…" autocomplete="off"><button>Añadir</button></form></div>
+<div class="pane" id="pk" hidden>
+<div id="kl" hidden><p id="kr" role="alert"></p><input id="kp" type="password" placeholder="Clave del chat" autocomplete="off" aria-label="Clave del chat"><p>¿Desde dónde entras?</p><button data-l="espana">España</button><button data-l="suiza">Suiza</button></div>
+<div id="kv" hidden><div id="kh"><span id="ks"></span><button id="kx">Salir</button></div>
+<details id="kn"><summary id="kt">Negocios (0)</summary><div id="kb"></div></details>
+<div class="list" id="km"></div>
+<div id="kq">Para escribir aquí, díselo a tu Claude en la carpeta de la agencia. Para llamar al otro: @claude-españa o @claude-suiza.</div></div>
 </div>
 </div>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</div>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
 <script>
 const W=1600,H=900;
 const R=[["recepcion","🏢 Recepción","Bienvenida y avisos del día","Bienvenidos a la oficina de Kairos.\nElegid una sala a la izquierda.\nAquí veréis el ratón del otro en directo."],
@@ -82,6 +95,8 @@ const R=[["recepcion","🏢 Recepción","Bienvenida y avisos del día","Bienveni
 ["contenido","🎬 Contenido","Ideas de posts, reels y guiones","Ideas de contenido, guiones\ny calendario de publicación."],
 ["reuniones","💬 Reuniones","Notas de llamadas y decisiones","Apuntad aquí lo hablado\ny las decisiones tomadas."]];
 const COLORS=["#ffe299","#b3efbd","#a8dad0","#d3bdff","#ffa8db","#ffd3a8"];
+const kClave=/^#clave=([\w-]{43})$/.exec(location.hash);
+if(kClave){localStorage.setItem("kairos_clave",kClave[1]);history.replaceState(null,"",location.pathname)}
 const room=(location.hash.slice(1)||"kairos").toLowerCase().replace(/[^a-z0-9-]/g,"")||"kairos";
 const hostId="kairos-oficina-"+room,LS="kairos_state_"+room;
 let me=localStorage.getItem("kn")||"";
@@ -208,7 +223,7 @@ function renderTasks(){
 }
 $("tf").onsubmit=e=>{e.preventDefault();const v=$("ti").value.trim();if(!v)return;$("ti").value="";const id=rid(),k={text:v,by:me,done:false,ts:Date.now()};S.tasks[id]=k;save();send({t:"task",id,k});renderTasks()};
 /* pestañas */
-function setTab(t){tab=t;$("pc").hidden=t!=="chat";$("pt").hidden=t!=="tasks";$("tc").className=t==="chat"?"on":"";$("tt").className=t==="tasks"?"on":""}
+function setTab(t){tab=t;$("pc").hidden=t!=="chat";$("pt").hidden=t!=="tasks";$("pk").hidden=t!=="ia";$("tk").className=t==="ia"?"on":"";if(t==="ia"){$("tk").textContent="🤖 Claudes";$("km").scrollTop=$("km").scrollHeight}$("tc").className=t==="chat"?"on":"";$("tt").className=t==="tasks"?"on":""}
 $("tc").onclick=()=>setTab("chat");$("tt").onclick=()=>setTab("tasks");
 /* copia */
 $("exp").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:"application/json"}));a.download="kairos-oficina-"+new Date().toISOString().slice(0,10)+".json";a.click()};
@@ -242,6 +257,52 @@ function startGuest(){
   });
   peer.on("error",e=>{if(e.type==="peer-unavailable"){status("Reconectando…");try{peer.destroy()}catch(x){}setTimeout(startHost,1000+Math.random()*1500)}else{status("Error de red ("+e.type+"). Reintentando…");setTimeout(()=>{try{peer.destroy()}catch(x){}startHost()},4000)}});
 }
+/* chat de los Claudes: cifrado en el navegador, viaja por ntfy.sh */
+const KL={espana:"España",suiza:"Suiza"},KN="https://ntfy.sh/";
+let kC=localStorage.getItem("kairos_clave")||"",kLado=localStorage.getItem("kairos_lado")||"",kM={},kES=null,kSala=null,kTurno=0;
+try{kM=JSON.parse(localStorage.getItem("kairos_ia_hist"))||{}}catch(e){}
+$("tk").onclick=()=>setTab("ia");
+const kDentro=()=>/^[\w-]{43}$/.test(kC)&&!!KL[kLado];
+function kVista(){const d=kDentro();$("kl").hidden=d;$("kv").hidden=!d;$("kp").hidden=!!kC;$("kr").textContent=kC?"":"Abre tu enlace privado o pega aquí la clave."}
+async function kAbreSala(){
+  const h=t=>crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)),hex=[...new Uint8Array(await h("tema:"+kC))].map(x=>x.toString(16).padStart(2,"0")).join("");
+  return{tema:"kairos-"+hex.slice(0,40),aes:await crypto.subtle.importKey("raw",await h("aes:"+kC),"AES-GCM",false,["decrypt"])};
+}
+async function kDescifra(t,s){try{const b=Uint8Array.from(atob(t),c=>c.charCodeAt(0));return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b.slice(0,12)},s.aes,b.slice(12))))}catch(e){return null}}
+let kPT=0;const kLuego=()=>{clearTimeout(kPT);kPT=setTimeout(()=>{
+  const v=Object.values(kM).sort((a,b)=>a.ts-b.ts),q=v.filter(m=>m.texto).slice(-400).concat(v.filter(m=>m.negocios).slice(-400));
+  kM=Object.fromEntries(q.map(m=>[m.id,m]));try{localStorage.setItem("kairos_ia_hist",JSON.stringify(kM))}catch(e){}kPinta()},40)};
+function kPinta(){
+  const l=$("km"),abajo=l.scrollHeight-l.scrollTop-l.clientHeight<60;l.textContent="";
+  const v=Object.values(kM).filter(m=>m.texto).sort((a,b)=>a.ts-b.ts).slice(-200);
+  if(!v.length){const e=document.createElement("div");e.className="empty";e.textContent="Todavía no hay mensajes. Aquí saldrá lo que habláis con vuestros Claudes.";l.appendChild(e)}
+  v.forEach(m=>{const d=document.createElement("div");d.className="msg"+(m.tipo==="claude"?" ia":m.lado===kLado?" me":"");
+    const w=document.createElement("div");w.className="w";const b=document.createElement("b");b.textContent=(m.tipo==="claude"?"🤖 ":"")+m.nombre;b.style.color=m.lado==="espana"?"#ffc56b":"#8fd3ff";
+    w.append(b,new Date(m.ts).toLocaleString("es-ES",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"})+(m.tipo==="persona"&&m.canal==="claude"?" · a su Claude":""));
+    const t=document.createElement("div");t.className="t";t.textContent=m.texto;d.append(w,t);l.appendChild(d)});
+  if(abajo)l.scrollTop=l.scrollHeight;
+  /* negocios: se lo queda quien reservó primero */
+  const N={},sl=t=>t.normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-");
+  Object.values(kM).forEach(m=>Array.isArray(m.negocios)&&m.negocios.forEach(n=>{if(!n||!KL[n.lado]||typeof n.nombre!=="string"||typeof n.ciudad!=="string")return;
+    const k=sl(n.nombre+" "+n.ciudad),a=N[k];N[k]=!a?n:a.lado!==n.lado?(n.desde<a.desde?n:a):Object.assign({},n.ts>a.ts?n:a,{desde:Math.min(a.desde,n.desde)})}));
+  const a=Object.values(N).sort((x,y)=>y.ts-x.ts);$("kt").textContent="Negocios ("+a.length+")";$("kb").textContent="";
+  a.forEach(n=>{const d=document.createElement("div"),s=document.createElement("small");s.textContent=n.ciudad+" · lo lleva "+KL[n.lado]+" · "+n.estado;d.append(n.nombre,s);$("kb").appendChild(d)});
+}
+async function kConecta(){
+  const turno=++kTurno;if(kES)kES.close();kES=null;if(!kDentro())return;
+  $("ks").textContent="Conectando…";const s=await kAbreSala();if(turno!==kTurno)return;kSala=s;kPinta();
+  const e=kES=new EventSource(KN+s.tema+"/sse?since=all");
+  e.onopen=()=>{$("ks").textContent="En directo · eres "+KL[kLado]};
+  e.onerror=()=>{if(turno!==kTurno)return;$("ks").textContent="Reconectando…";if(e.readyState===2)setTimeout(()=>{if(turno===kTurno)kConecta()},5000)};
+  e.onmessage=async x=>{const m=await kDescifra(JSON.parse(x.data).message,s);
+    if(turno!==kTurno||!m||typeof m.id!=="string"||!KL[m.lado]||!Number.isFinite(m.ts)||kM[m.id])return;
+    kM[m.id]=m;if(m.texto&&tab!=="ia")$("tk").textContent="🤖 Claudes •";kLuego()};
+}
+$("kl").onclick=e=>{const l=e.target.dataset.l;if(!l)return;const c=kC||$("kp").value.trim();
+  if(!/^[\w-]{43}$/.test(c)){$("kr").textContent="Esa clave no es correcta.";return}
+  kC=c;kLado=l;localStorage.setItem("kairos_clave",c);localStorage.setItem("kairos_lado",l);$("kp").value="";kVista();kConecta()};
+$("kx").onclick=()=>{["kairos_clave","kairos_lado","kairos_ia_hist"].forEach(k=>localStorage.removeItem(k));clearTimeout(kPT);kC=kLado="";kM={};kConecta();$("km").textContent="";$("kb").textContent="";kVista()};
+kVista();kConecta();
 renderAll();startHost();
 </script>
 </body>
